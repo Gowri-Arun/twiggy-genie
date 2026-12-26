@@ -22,7 +22,8 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Intent(BaseModel):
-    action: Literal["recommend", "add", "view_cart", "preview", "approve", "track", "cancel", "update", "clarify"] = "recommend"
+    action: Literal["recommend", "menu", "add", "view_cart", "preview", "approve", "track", "cancel", "update", "clarify"] = "recommend"
+    restaurant_id: str | None = Field(default=None, pattern=r"^R\d{3}$")
     dish_id: str | None = Field(default=None, pattern=r"^D\d{4}$")
     quantity: int | None = Field(default=None, ge=0, le=20)
     operation: Literal["set", "add", "remove"] = "set"
@@ -219,7 +220,9 @@ class Genie:
         async def tool(name, args=None):
             started_tool = time.perf_counter(); result = await client.call(name, args); events.append({"type": "tool_call", "tool": name, "latency_ms": round((time.perf_counter()-started_tool)*1000), "ok": result.get("ok")}); return result
 
-        if intent.action == "add" and intent.dish_id:
+        if intent.action == "menu" and intent.restaurant_id:
+            answer = {"status": "menu", "result": await tool("get_menu", {"restaurant_id": intent.restaurant_id})}
+        elif intent.action == "add" and intent.dish_id:
             result = await tool("add_to_cart", {"dish_id": intent.dish_id, "quantity": intent.quantity or 1, "operation": intent.operation})
             state.checkout.clear()
             answer = {"status": "cart_updated", "result": result}

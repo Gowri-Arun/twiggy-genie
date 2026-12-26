@@ -38,6 +38,7 @@ def client_factory(replies, created):
 
 def test_intent_validation_and_hard_ledger_updates():
     with pytest.raises(ValidationError): Intent.model_validate({"dish_id": "not-an-id"})
+    with pytest.raises(ValidationError): Intent.model_validate({"restaurant_id": "not-an-id"})
     ledger = Ledger(); ledger.update("diet", "veg", "profile", "hard")
     ledger.update("diet", "nonveg", "model", "preference")
     assert ledger.value("diet") == "veg"
@@ -95,6 +96,17 @@ def test_multiturn_isolation_preview_and_explicit_confirmation():
         assert third["answer"]["status"] == "ordered"
         assert other["conversation_id"] != first["conversation_id"]
         assert any(name == "place_order" for client in created for name, _ in client.calls)
+    asyncio.run(scenario())
+
+
+def test_menu_retrieval_uses_mcp():
+    async def scenario():
+        created = []
+        replies = {"get_menu": {"ok": True, "data": {"restaurant": {"id": "R001"}, "items": []}}}
+        genie = Genie(Provider([Intent(action="menu", restaurant_id="R001")]), client_factory(replies, created))
+        result = await genie.chat(1, Profile(), "token", "show menu")
+        assert result["answer"]["status"] == "menu"
+        assert created[0].calls == [("get_menu", {"restaurant_id": "R001"})]
     asyncio.run(scenario())
 
 
