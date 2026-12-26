@@ -116,6 +116,20 @@ def test_stale_and_high_value_confirmations_never_auto_place():
     asyncio.run(scenario())
 
 
+def test_negated_or_ambiguous_confirmation_never_places_order():
+    async def scenario():
+        created = []
+        preview = {"ok": True, "data": {"confirmation_id": "x" * 32, "snapshot": {"version": 1}, "high_value_confirmation_required": False}}
+        replies = {"preview_order": preview, "search_restaurants": {"ok": True, "data": {"restaurants": []}}}
+        genie = Genie(Provider([Intent(action="preview"), Intent(action="approve"), Intent(action="approve")]), client_factory(replies, created))
+        pending = await genie.chat(1, Profile(), "token", "preview")
+        for message in ("do not confirm", "maybe confirm"):
+            result = await genie.chat(1, Profile(), "token", message, pending["conversation_id"])
+            assert result["answer"]["status"] in {"none", "incomplete"}
+        assert all(name != "place_order" for client in created for name, _ in client.calls)
+    asyncio.run(scenario())
+
+
 def test_provider_failure_and_injection_text_are_not_authorization():
     async def scenario():
         with pytest.raises(RuntimeError, match="LLM_INVALID_OUTPUT"):

@@ -7,12 +7,18 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pydantic import BaseModel, Field, ValidationError
+from dotenv import load_dotenv
+
+
+# Runtime credentials stay outside Git; environment variables still take precedence.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Intent(BaseModel):
@@ -42,6 +48,7 @@ class OpenAICompatibleProvider:
         self.api_key = os.getenv("LLM_API_KEY")
         self.base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         self.model = os.getenv("LLM_MODEL", "gpt-4o-mini")
+        self.timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
 
     async def extract(self, message: str) -> tuple[Intent, dict[str, Any]]:
         if not self.api_key:
@@ -53,7 +60,7 @@ class OpenAICompatibleProvider:
         ]}
         started = time.perf_counter()
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(f"{self.base_url}/chat/completions", headers={"Authorization": f"Bearer {self.api_key}"}, json=payload)
                 response.raise_for_status()
         except httpx.HTTPError as exc:
@@ -193,7 +200,9 @@ class Genie:
         started = time.perf_counter(); conversation_id, state = self.conversation(user_id, conversation_id, profile)
         intent, usage = await self.provider.extract(message)
         # Approval is a deterministic user-message decision, never a model field.
-        explicit_approval = bool(re.search(r"\b(yes|confirm|place order|approve)\b", message, re.I))
+        # Approval must be the user's whole affirmative reply. A substring match would
+        # dangerously accept negated text such as "do not confirm".
+        explicit_approval = bool(re.fullmatch(r"\s*(?:yes|confirm|place order|approve)(?:\s+(?:this|order|high[ -]?value|above\s*2000|over\s*2000))*\s*[.!]?\s*", message, re.I))
         high_value_approval = bool(re.search(r"\b(high[ -]?value|over\s*2000|above\s*2000)\b", message, re.I))
         self._update_ledger(state.ledger, intent)
         client = self.client_factory(bearer_token)
