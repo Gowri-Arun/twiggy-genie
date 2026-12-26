@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from .security import hash_token, new_token, pwd
 from .seed import seed_catalogue
 from .services import CatalogueService, CartService, OrderService
 from .mcp_server import mcp, mcp_asgi_app
+from .genie import Genie
 
 
 @asynccontextmanager
@@ -26,6 +27,7 @@ async def lifespan(_):
 
 
 app = FastAPI(title="Twiggy Genie Phase 2", lifespan=lifespan)
+genie = Genie()
 
 @app.exception_handler(DomainError)
 def domain_error(_, exc): return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}})
@@ -51,6 +53,9 @@ class CartInput(BaseModel):
     dish_id: str; quantity: int = Field(ge=0, le=20); operation: str = "set"
 class PlaceInput(BaseModel):
     confirmation_id: str; high_value_acknowledged: bool = False
+class ChatInput(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str | None = Field(default=None, max_length=128)
 
 def validate_profile(data):
     if data.diet not in DIETS: raise DomainError("INVALID_INPUT", "Invalid diet", {"accepted": sorted(DIETS)})
@@ -126,6 +131,27 @@ def track_order(order_id: str, user: User = Depends(current_user), db: Session =
 @app.post("/api/orders/{order_id}/cancel")
 def cancel_order(order_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return OrderService(db, CartService(db, CatalogueService(db))).cancel(user.id, order_id)
+
+async def genie_response(data, user, authorization, db):
+    if not authorization or not authorization.startswith("Bearer ") or not authorization[7:]:
+        raise DomainError("AUTH_REQUIRED", "A valid bearer token is required", status=401)
+    try:
+        return await genie.chat(user.id, profile_for(user, db), authorization[7:], data.message, data.conversation_id)
+    except RuntimeError as exc:
+        return {"error": {"code": str(exc).split(":", 1)[0], "message": str(exc)}}
+
+@app.post("/api/genie/chat")
+async def genie_chat(data: ChatInput, authorization: str | None = Header(None), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return await genie_response(data, user, authorization, db)
+
+@app.post("/api/genie/chat/stream")
+async def genie_stream(data: ChatInput, authorization: str | None = Header(None), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    async def events():
+        result = await genie_response(data, user, authorization, db)
+        for event in result.get("events", []):
+            yield f"event: tool_call\ndata: {__import__('json').dumps(event)}\n\n"
+        yield f"event: response\ndata: {__import__('json').dumps(result)}\n\n"
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 # Mount last so existing FastAPI routes keep their normal routing precedence.
 app.mount("/", mcp_asgi_app())
