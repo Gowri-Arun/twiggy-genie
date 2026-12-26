@@ -77,6 +77,15 @@ def test_resolver_generates_safe_minimal_alternatives():
     asyncio.run(scenario())
 
 
+def test_recommendation_records_resolver_mcp_calls():
+    async def scenario():
+        created = []
+        genie = Genie(Provider([Intent(action="recommend")]), client_factory({"search_restaurants": {"ok": True, "data": {"restaurants": []}}}, created))
+        result = await genie.chat(1, Profile(), "token", "recommend")
+        assert [event["tool"] for event in result["events"]] == ["search_restaurants", "search_restaurants"]
+    asyncio.run(scenario())
+
+
 def test_multiturn_isolation_preview_and_explicit_confirmation():
     async def scenario():
         created = []

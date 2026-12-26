@@ -4,12 +4,14 @@ Start the application first, then run this script from PowerShell. It never
 prints bearer tokens or reads .env; the server alone owns provider credentials.
 """
 
+import json
 import os
 
 import httpx
 
 
 BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+EXPECTED_MODEL = os.getenv("EXPECTED_LLM_MODEL", "gemini-flash-lite-latest")
 
 
 def request(client, method, path, **kwargs):
@@ -23,9 +25,29 @@ def chat(client, headers, message, conversation_id=None):
     body = {"message": message}
     if conversation_id:
         body["conversation_id"] = conversation_id
-    result = request(client, "POST", "/api/genie/chat", headers=headers, json=body)
+    parsed_events, result, current_event = [], None, None
+    with client.stream("POST", "/api/genie/chat/stream", headers=headers, json=body) as response:
+        status = response.status_code
+        if status >= 400:
+            result = {"raw": response.read().decode(errors="replace")[:500]}
+        else:
+            for line in response.iter_lines():
+                if line.startswith("event: "):
+                    current_event = line[7:]
+                elif line.startswith("data: "):
+                    value = json.loads(line[6:])
+                    if current_event == "tool_call":
+                        parsed_events.append(value)
+                    elif current_event == "response":
+                        result = value
+    print({"message": message, "http_status": status, "assistant_response": result, "parsed_sse_events": parsed_events, "error": result.get("error") if isinstance(result, dict) else None})
+    if status >= 400:
+        raise RuntimeError(f"/api/genie/chat/stream failed with HTTP {status}: {str(result)[:500]}")
+    if not isinstance(result, dict):
+        raise RuntimeError("stream ended without a response event")
     if "error" in result:
         raise RuntimeError(f"agent failure: {result['error']}")
+    result["events"] = parsed_events
     return result
 
 
@@ -41,6 +63,9 @@ with httpx.Client(base_url=BASE_URL, timeout=70) as client:
     order = chat(client, headers, "confirm", conversation_id)
 
     results = {"discovery": discovery, "menu": menu, "cart": cart, "preview": preview, "order": order}
+    reported_model = discovery.get("instrumentation", {}).get("model")
+    if reported_model != EXPECTED_MODEL:
+        raise RuntimeError(f"running backend reported model {reported_model!r}; expected {EXPECTED_MODEL!r}. Restart it after updating .env.")
     expected_tools = {
         "discovery": "search_restaurants", "menu": "get_menu", "cart": "add_to_cart",
         "preview": "preview_order", "order": "place_order",

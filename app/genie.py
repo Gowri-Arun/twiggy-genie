@@ -160,21 +160,22 @@ def pareto(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 class Resolver:
-    async def recommend(self, client: MCPClient, ledger: Ledger) -> dict[str, Any]:
+    async def recommend(self, client: MCPClient, ledger: Ledger, call=None) -> dict[str, Any]:
+        invoke = call or client.call
         filters = {"query": ledger.value("query"), "cuisine": ledger.value("cuisine"), "max_price": ledger.value("budget"), "max_eta": ledger.value("max_eta"), "min_spice": ledger.value("min_spice"), "max_spice": ledger.value("max_spice")}
-        search = await client.call("search_restaurants", {key: value for key, value in filters.items() if value is not None})
+        search = await invoke("search_restaurants", {key: value for key, value in filters.items() if value is not None})
         if not search.get("ok"):
             return {"status": "error", "error": search["error"]}
         restaurants = search["data"]["restaurants"]
         if restaurants:
             return {"status": "exact", "restaurants": restaurants[:5], "hard_constraints": self._hard(ledger), "preferences": self._preferences(ledger), "allergen_notice": "Listed allergens do not establish the absence of kitchen cross-contact."}
         # Retrieve broad, already safety-filtered catalogue data. Do not claim global infeasibility if this fails.
-        broad = await client.call("search_restaurants", {})
+        broad = await invoke("search_restaurants", {})
         if not broad.get("ok"):
             return {"status": "incomplete", "message": "Catalogue retrieval was incomplete; no global infeasibility claim is made."}
         alternatives = []
         for restaurant in broad["data"]["restaurants"][:20]:
-            menu = await client.call("get_menu", {"restaurant_id": restaurant["id"]})
+            menu = await invoke("get_menu", {"restaurant_id": restaurant["id"]})
             if not menu.get("ok"):
                 continue
             for dish in menu["data"]["items"]:
@@ -244,7 +245,7 @@ class Genie:
                 result = await tool("place_order", {"confirmation_id": state.checkout.confirmation_id, "high_value_acknowledged": state.checkout.high_value})
                 state.checkout.clear(); answer = {"status": "ordered" if result.get("ok") else "error", "result": result}
         else:
-            answer = await self.resolver.recommend(client, state.ledger)
+            answer = await self.resolver.recommend(client, state.ledger, tool)
         return {"conversation_id": conversation_id, "answer": answer, "events": events, "instrumentation": {**usage, "latency_ms": round((time.perf_counter()-started)*1000), "tool_count": len(events)}}
 
     def _update_ledger(self, ledger: Ledger, intent: Intent):
