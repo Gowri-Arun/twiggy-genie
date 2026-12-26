@@ -63,8 +63,16 @@ class OpenAICompatibleProvider:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(f"{self.base_url}/chat/completions", headers={"Authorization": f"Bearer {self.api_key}"}, json=payload)
                 response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            try:
+                message = str(exc.response.json().get("error", {}).get("message", "provider rejected request"))[:200]
+            except ValueError:
+                message = "provider rejected request"
+            raise RuntimeError(f"LLM_UNAVAILABLE: HTTP {exc.response.status_code}: {message}") from exc
+        except httpx.TimeoutException as exc:
+            raise RuntimeError("LLM_UNAVAILABLE: provider timeout") from exc
         except httpx.HTTPError as exc:
-            raise RuntimeError("LLM_UNAVAILABLE: provider request failed") from exc
+            raise RuntimeError("LLM_UNAVAILABLE: provider network failure") from exc
         body = response.json()
         try:
             intent = Intent.model_validate_json(body["choices"][0]["message"]["content"])
