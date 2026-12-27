@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 from .constraints import DIETS, DomainError, canonical_allergens
 from .database import engine, get_db
@@ -34,6 +34,11 @@ genie = Genie()
 
 @app.exception_handler(DomainError)
 def domain_error(_, exc): return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}})
+
+@app.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
 
 def current_user(authorization: str | None = Header(None), db: Session = Depends(get_db)):
     if not authorization or not authorization.startswith("Bearer "): raise DomainError("AUTH_REQUIRED", "A valid bearer token is required", status=401)
@@ -154,7 +159,7 @@ async def genie_stream(data: ChatInput, authorization: str | None = Header(None)
         for event in result.get("events", []):
             yield f"event: tool_call\ndata: {__import__('json').dumps(event)}\n\n"
         yield f"event: response\ndata: {__import__('json').dumps(result)}\n\n"
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 # Mount last so existing FastAPI routes keep their normal routing precedence.
 app.mount("/", mcp_asgi_app())

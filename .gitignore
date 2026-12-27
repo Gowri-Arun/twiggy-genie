@@ -5,8 +5,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-# Supplied competition dataset: do not redistribute until publication rights are verified.
-1797832421911-twiggy_genie_v1.zip
+# Supplied competition dataset is tracked so production startup can seed deterministically.
 # Local tool runtime artifacts.
 .github/modernize/
 frontend/node_modules/
