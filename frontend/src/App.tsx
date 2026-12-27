@@ -43,9 +43,22 @@ function AnswerView({
   const status = String(answer.status || "response");
 
   if (status === "exact") {
+    const restaurants = list(answer.restaurants);
+    if (restaurants.length === 0) {
+      return (
+        <section className="assistant-bubble">
+          <h3>No matching options found</h3>
+          <p>
+            We couldn&apos;t find an option matching your current preferences.
+            Try adjusting your budget, cuisine or delivery time. Your dietary
+            and allergen restrictions remain protected.
+          </p>
+        </section>
+      );
+    }
     return (
       <RestaurantGrid
-        restaurants={list(answer.restaurants)}
+        restaurants={restaurants}
         allergenNotice={
           answer.allergen_notice ? String(answer.allergen_notice) : undefined
         }
@@ -72,15 +85,63 @@ function AnswerView({
   }
 
   if (status === "alternatives") {
+    const alternatives = list(answer.alternatives);
+    if (alternatives.length > 0) {
+      return (
+        <GenieResolveCards
+          alternatives={alternatives}
+          profile={profile}
+          onReviewTradeoff={(dishId) =>
+            setComposer(`I want to review the trade-off for dish ${dishId}`)
+          }
+          busy={busy}
+        />
+      );
+    }
+  }
+
+  if (status === "none" || status === "alternatives") {
     return (
-      <GenieResolveCards
-        alternatives={list(answer.alternatives)}
-        profile={profile}
-        onReviewTradeoff={(dishId) =>
-          setComposer(`I want to review the trade-off for dish ${dishId}`)
-        }
-        busy={busy}
-      />
+      <section className="assistant-bubble">
+        <h3>No matching options found</h3>
+        <p>
+          We couldn&apos;t find an option matching your current preferences.
+          Try adjusting your budget, cuisine or delivery time. Your dietary and
+          allergen restrictions remain protected.
+        </p>
+      </section>
+    );
+  }
+
+  if (
+    status === "clarification" ||
+    status === "clarify" ||
+    status === "needs_clarification"
+  ) {
+    return (
+      <section className="assistant-bubble">
+        <h3>Quick question</h3>
+        <p>
+          {String(
+            answer.question ||
+              answer.message ||
+              "Could you clarify your preference?"
+          )}
+        </p>
+      </section>
+    );
+  }
+
+  if (status === "error" || status === "failed") {
+    return (
+      <section className="error-banner">
+        <span>
+          {String(
+            answer.message ||
+              "Something went wrong while checking the catalogue. Please try again."
+          )}
+        </span>
+      </section>
     );
   }
 

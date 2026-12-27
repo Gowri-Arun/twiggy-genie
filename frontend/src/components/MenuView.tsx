@@ -28,6 +28,15 @@ export function MenuView({ restaurant, items, onAddDish, busy }: MenuViewProps) 
   const cuisine = String(restaurant?.cuisine || "Cuisine");
   const eta = restaurant?.minimum_eta_minutes;
 
+  const seenIds = new Set<string>();
+  const uniqueItems = items.filter((item) => {
+    const id = String(item.id || "");
+    if (!id) return true;
+    if (seenIds.has(id)) return false;
+    seenIds.add(id);
+    return true;
+  });
+
   return (
     <section className="menu-section">
       <div className="menu-hero-header">
@@ -47,7 +56,7 @@ export function MenuView({ restaurant, items, onAddDish, busy }: MenuViewProps) 
       </div>
 
       <div className="dish-grid">
-        {items.map((item) => {
+        {uniqueItems.map((item) => {
           const id = String(item.id || "");
           const name = String(item.name || "Dish");
           const vegType = String(item.veg_type || "veg");
