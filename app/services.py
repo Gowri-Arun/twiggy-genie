@@ -5,22 +5,46 @@ from sqlalchemy import func, select, update
 from .constraints import DomainError, eta_minutes, validate_dish
 from .models import Cart, CartItem, Confirmation, Dish, Order, Restaurant
 
+CITY_ALIASES = {
+    "bangalore": "Bengaluru",
+    "bengaluru": "Bengaluru",
+    "bombay": "Mumbai",
+    "mumbai": "Mumbai",
+    "new delhi": "Delhi",
+    "delhi": "Delhi",
+    "madras": "Chennai",
+    "chennai": "Chennai",
+    "hyderabad": "Hyderabad",
+    "pune": "Pune",
+}
+
+
+def normalize_city(city: str) -> str:
+    cleaned = (city or "").strip()
+    return CITY_ALIASES.get(cleaned.lower(), cleaned)
+
+
 class CatalogueService:
     def __init__(self, db): self.db = db
     def city_center(self, city):
+        city = normalize_city(city)
         lat, lng = self.db.execute(select(func.avg(Restaurant.lat), func.avg(Restaurant.lng)).where(Restaurant.city == city)).one()
         if lat is None: raise DomainError("NOT_FOUND", "Unknown delivery city", {"city": city}, 404)
         return float(lat), float(lng)
     def dish_data(self, dish):
         return {"id": dish.id, "name": dish.name, "veg_type": dish.veg_type, "jain_friendly": dish.jain_friendly, "allergens": dish.allergens, "price": dish.price, "prep_minutes": dish.prep_minutes, "rating": dish.rating, "spice_level": dish.spice_level}
     def search(self, profile, city=None, cuisine=None, query=None, min_rating=None, max_price=None, max_eta=None, min_spice=None, max_spice=None, include_closed=False):
-        city = city or profile.city
+        city = normalize_city(city or profile.city)
         if (min_spice is not None and not 0 <= min_spice <= 5) or (max_spice is not None and not 0 <= max_spice <= 5) or (min_spice is not None and max_spice is not None and min_spice > max_spice): raise DomainError("INVALID_INPUT", "Spice limits must be between 0 and 5 with min_spice <= max_spice")
         center = self.city_center(city); results = []
+        q_lower = query.lower().strip() if query else None
         for restaurant in self.db.scalars(select(Restaurant).where(Restaurant.city == city).order_by(Restaurant.id)):
-            if (not include_closed and not restaurant.is_open) or (cuisine and restaurant.cuisine.lower() != cuisine.lower()) or (query and query.lower() not in (restaurant.name + " " + restaurant.cuisine).lower()) or (min_rating is not None and restaurant.rating < min_rating): continue
+            if (not include_closed and not restaurant.is_open) or (cuisine and restaurant.cuisine.lower() != cuisine.lower()) or (min_rating is not None and restaurant.rating < min_rating): continue
+            rest_matches_query = not q_lower or (q_lower in (restaurant.name + " " + restaurant.cuisine).lower())
             candidates = []
             for dish in self.db.scalars(select(Dish).where(Dish.restaurant_id == restaurant.id).order_by(Dish.id)):
+                if not rest_matches_query and q_lower not in dish.name.lower():
+                    continue
                 try: validate_dish(dish, profile)
                 except DomainError: continue
                 eta = eta_minutes(restaurant.lat, restaurant.lng, *center, dish.prep_minutes)

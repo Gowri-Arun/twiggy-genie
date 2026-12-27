@@ -175,14 +175,18 @@ class Resolver:
         restaurants = search["data"]["restaurants"]
         if restaurants:
             return {"status": "exact", "restaurants": restaurants[:5], "hard_constraints": self._hard(ledger), "preferences": self._preferences(ledger), "allergen_notice": "Listed allergens do not establish the absence of kitchen cross-contact."}
+        has_negotiable = any(filters.get(k) is not None for k in ("max_price", "max_eta", "min_spice", "max_spice"))
+        if not has_negotiable:
+            return {"status": "none", "alternatives": [], "hard_constraints": self._hard(ledger), "message": "No matching options found."}
         # Retrieve broad, already safety-filtered catalogue data. Do not claim global infeasibility if this fails.
-        broad = await invoke("search_restaurants", {})
+        broad = await invoke("search_restaurants", {"cuisine": filters["cuisine"]} if filters.get("cuisine") else {})
         if not broad.get("ok"):
             return {"status": "incomplete", "message": "Catalogue retrieval was incomplete; no global infeasibility claim is made."}
+        candidates = broad["data"]["restaurants"][:8]
+        menus = await asyncio.gather(*(invoke("get_menu", {"restaurant_id": r["id"]}) for r in candidates), return_exceptions=True)
         alternatives = []
-        for restaurant in broad["data"]["restaurants"][:20]:
-            menu = await invoke("get_menu", {"restaurant_id": restaurant["id"]})
-            if not menu.get("ok"):
+        for restaurant, menu in zip(candidates, menus):
+            if isinstance(menu, Exception) or not menu.get("ok"):
                 continue
             for dish in menu["data"]["items"]:
                 if filters["query"] and filters["query"].lower() not in dish["name"].lower():
@@ -225,7 +229,11 @@ class Genie:
         started = time.perf_counter(); conversation_id, state = self.conversation(user_id, conversation_id, profile)
         if self._needs_item_clarification(state, message):
             return {"conversation_id": conversation_id, "answer": {"status": "clarify", "message": "What dish or restaurant should I make that quantity for?"}, "events": [], "instrumentation": {"model": "deterministic-context-check", "latency_ms": round((time.perf_counter()-started)*1000), "tool_count": 0}}
-        intent, usage = await self.provider.extract(message)
+        fast = self._fast_extract(message) if isinstance(self.provider, OpenAICompatibleProvider) else None
+        if fast is not None:
+            intent, usage = fast, {"model": "deterministic-fast-path", "latency_ms": 0, "usage": {}}
+        else:
+            intent, usage = await self.provider.extract(message)
         # Approval is a deterministic user-message decision, never a model field.
         # Approval must be the user's whole affirmative reply. A substring match would
         # dangerously accept negated text such as "do not confirm".
@@ -278,3 +286,26 @@ class Genie:
         has_user_context = any(entry["source"] == "user" for entry in state.ledger.history)
         anaphoric_quantity = r"\s*(?:make|change|set)\s+(?:it|this|that)\s+(?:to\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[.!?]*\s*"
         return not has_user_context and bool(re.fullmatch(anaphoric_quantity, message, re.I))
+
+    @staticmethod
+    def _fast_extract(message: str) -> Intent | None:
+        text = message.strip()
+        if m := re.fullmatch(r"(?:show|view|open)\s+menu\s+(?:for\s+)?(?:restaurant\s+)?(R\d{3})", text, re.I):
+            return Intent(action="menu", restaurant_id=m.group(1).upper())
+        if m := re.fullmatch(r"add\s+(?:dish\s+)?(D\d{4})(?:\s+to\s+(?:my\s+)?cart)?", text, re.I):
+            return Intent(action="add", dish_id=m.group(1).upper(), quantity=1, operation="add")
+        if re.fullmatch(r"(?:what\s+is\s+in\s+my\s+cart\??|view\s+cart|show\s+cart)", text, re.I):
+            return Intent(action="view_cart")
+        if re.fullmatch(r"(?:create\s+(?:an\s+)?order\s+preview|review\s+order|order\s+preview)", text, re.I):
+            return Intent(action="preview")
+        if re.match(r"^(?:recommend|show|find)\b", text, re.I):
+            cuisines = ["South Indian", "North Indian", "Chinese", "Biryani", "Street Food", "Healthy", "Desserts", "Seafood", "Pizza"]
+            cuisine = next((c for c in cuisines if re.search(rf"\b{re.escape(c)}\b", text, re.I)), None)
+            budget_m = re.search(r"(?:under|below|max|within)\s*(?:rs\.?|inr|₹)?\s*(\d+)", text, re.I)
+            eta_m = re.search(r"(?:within|under|in)\s+(\d+)\s*(?:min|mins|minutes)", text, re.I)
+            budget = int(budget_m.group(1)) if budget_m else None
+            max_eta = int(eta_m.group(1)) if eta_m else None
+            query = None if cuisine else text
+            return Intent(action="recommend", cuisine=cuisine, query=query, budget=budget, max_eta=max_eta)
+        return None
+
