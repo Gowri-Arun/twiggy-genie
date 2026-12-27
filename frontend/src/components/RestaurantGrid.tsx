@@ -1,4 +1,4 @@
-import { getCuisineImage, handleImageError } from "../assets/foodImages";
+import { getRestaurantImage, handleImageError } from "../assets/foodImages";
 
 interface RestaurantGridProps {
   restaurants: Record<string, unknown>[];
@@ -16,6 +16,8 @@ export function RestaurantGrid({
   onExploreMenu,
   busy,
 }: RestaurantGridProps) {
+  const usedImages = new Set<string>();
+
   return (
     <section className="results-section">
       <div className="results-header">
@@ -40,12 +42,13 @@ export function RestaurantGrid({
           const cuisine = String(r.cuisine || "Multi-cuisine");
           const eta = r.minimum_eta_minutes;
           const minPrice = r.minimum_price;
+          const imageUrl = getRestaurantImage(cuisine, id, usedImages);
 
           return (
             <article className="restaurant-card" key={id}>
               <div className="restaurant-img-wrap">
                 <img
-                  src={getCuisineImage(cuisine)}
+                  src={imageUrl}
                   alt={`${cuisine} cuisine`}
                   onError={handleImageError}
                 />

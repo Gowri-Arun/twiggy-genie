@@ -1,4 +1,4 @@
-import { getCuisineImage, handleImageError } from "../assets/foodImages";
+import { getCuisineImage, getDishImage, handleImageError } from "../assets/foodImages";
 
 interface MenuViewProps {
   restaurant?: Record<string, unknown>;
@@ -79,7 +79,7 @@ export function MenuView({ restaurant, items, onAddDish, busy }: MenuViewProps) 
                 <div className="dish-thumb-col">
                   <div className="dish-thumb-wrap">
                     <img
-                      src={getCuisineImage(cuisine)}
+                      src={getDishImage(name, cuisine, id)}
                       alt={name}
                       onError={handleImageError}
                     />
