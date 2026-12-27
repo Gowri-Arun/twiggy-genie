@@ -1,44 +1,395 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiError, api, streamChat } from "./api";
-import type { AgentResponse, Cart, Dish, Profile, ToolEvent } from "./types";
+import type { AgentResponse, Cart, Profile, ToolEvent } from "./types";
+import { AuthScreen } from "./components/AuthScreen";
+import { LandingHero } from "./components/LandingHero";
+import { RestaurantGrid } from "./components/RestaurantGrid";
+import { MenuView } from "./components/MenuView";
+import { GenieResolveCards } from "./components/GenieResolveCards";
+import { CartSidebar } from "./components/CartSidebar";
+import { HowGenieWorksDrawer } from "./components/HowGenieWorksDrawer";
 
-const starters = ["Recommend vegetarian restaurants in Bengaluru", "Show menu for restaurant R001", "What is in my cart?", "Create an order preview"];
-const rupees = (value?: unknown) => `Rs ${Number(value || 0).toLocaleString("en-IN")}`;
-const list = (value: unknown) => Array.isArray(value) ? value as Record<string, unknown>[] : [];
+const rupees = (value?: unknown) =>
+  `Rs ${Number(value || 0).toLocaleString("en-IN")}`;
+const list = (value: unknown) =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
 
-function Auth({ onToken }: { onToken: (token: string) => void }) {
-  const [mode, setMode] = useState<"signup" | "login">("signup"); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); const form = new FormData(event.currentTarget);
-    try {
-      const body = Object.fromEntries(form); const result = mode === "login" ? await api.login(body) : await api.signup({ ...body, allergens: String(body.allergens || "").split(",").map(x => x.trim()).filter(Boolean), budget: Number(body.budget) });
-      localStorage.setItem("twiggy_token", result.access_token); onToken(result.access_token);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to authenticate"); } finally { setBusy(false); }
+function LoadingSkeleton() {
+  return (
+    <div className="skeleton-wrap" aria-label="Genie is thinking">
+      <div className="skeleton-bar short" />
+      <div className="skeleton-grid">
+        <div className="skeleton-card" />
+        <div className="skeleton-card" />
+      </div>
+    </div>
+  );
+}
+
+function AnswerView({
+  response,
+  profile,
+  send,
+  setComposer,
+  busy,
+}: {
+  response: AgentResponse;
+  profile: Profile;
+  send: (message: string) => void;
+  setComposer: (message: string) => void;
+  busy: boolean;
+}) {
+  const answer = response.answer;
+  const status = String(answer.status || "response");
+
+  if (status === "exact") {
+    return (
+      <RestaurantGrid
+        restaurants={list(answer.restaurants)}
+        allergenNotice={
+          answer.allergen_notice ? String(answer.allergen_notice) : undefined
+        }
+        onExploreMenu={(id) => send(`Show menu for restaurant ${id}`)}
+        busy={busy}
+      />
+    );
   }
-  return <main className="auth"><section className="auth-mark"><p className="eyebrow">TWIGGY GENIE / 2026</p><h1>Your cravings.<br /><i>Your constraints.</i><br />Resolved.</h1><p>A simulated food-ordering concierge that keeps safety and consent in view.</p></section><form className="auth-card" onSubmit={submit}><div className="switch"><button type="button" className={mode === "signup" ? "active" : ""} onClick={() => setMode("signup")}>Create account</button><button type="button" className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>Sign in</button></div><label>Email<input required name="email" type="email" /></label><label>Password<input required name="password" type="password" minLength={8} /></label>{mode === "signup" && <><label>City<select name="city" defaultValue="Bengaluru"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Pune</option><option>Chennai</option></select></label><label>Diet<select name="diet" defaultValue="veg"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label><label>Allergens <small>comma separated</small><input name="allergens" placeholder="dairy, peanut" /></label><label>Budget (Rs)<input required name="budget" type="number" min="1" defaultValue="2000" /></label></>}{error && <p className="error">{error}</p>}<button className="primary" disabled={busy}>{busy ? "Connecting..." : mode === "signup" ? "Begin safely" : "Continue"}</button></form></main>;
+
+  if (status === "menu") {
+    const data =
+      ((answer.result as Record<string, unknown>)?.data as Record<
+        string,
+        unknown
+      >) || {};
+    return (
+      <MenuView
+        restaurant={data.restaurant as Record<string, unknown> | undefined}
+        items={list(data.items)}
+        onAddDish={(id) => send(`Add dish ${id} to my cart`)}
+        busy={busy}
+      />
+    );
+  }
+
+  if (status === "alternatives") {
+    return (
+      <GenieResolveCards
+        alternatives={list(answer.alternatives)}
+        profile={profile}
+        onReviewTradeoff={(dishId) =>
+          setComposer(`I want to review the trade-off for dish ${dishId}`)
+        }
+        busy={busy}
+      />
+    );
+  }
+
+  if (status === "awaiting_confirmation") {
+    const preview = answer.preview as Record<string, unknown>;
+    const snapshot = preview.snapshot as Record<string, unknown>;
+    const highValue = Boolean(preview.high_value_confirmation_required);
+
+    return (
+      <section className="confirmation-card">
+        <span className="confirm-eyebrow">Order Preview</span>
+        <h2>{rupees(snapshot?.total)} · Ready for your decision</h2>
+        <p className="confirm-sub">
+          This preview expires {String(preview.expires_at)}. Nothing is ordered
+          until you confirm.
+        </p>
+        {highValue && (
+          <div className="high-value-alert">
+            <strong>High-value safeguard:</strong> This order exceeds Rs 2,000
+            and requires explicit acknowledgement.
+          </div>
+        )}
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy}
+          onClick={() => send(highValue ? "confirm high value" : "confirm")}
+        >
+          {highValue ? "Acknowledge & confirm order" : "Confirm this order"}
+        </button>
+      </section>
+    );
+  }
+
+  if (status === "ordered") {
+    const order = ((answer.result as Record<string, unknown>)?.data ||
+      {}) as Record<string, unknown>;
+    return (
+      <section className="confirmation-card success">
+        <span className="confirm-eyebrow">Order Confirmed</span>
+        <h2>Order {String(order.id)}</h2>
+        <p className="confirm-sub">
+          {rupees(order.total)} · Status: {String(order.status)}
+        </p>
+      </section>
+    );
+  }
+
+  if (status === "high_value_ack_required") {
+    return (
+      <section className="confirmation-card">
+        <span className="confirm-eyebrow">Safeguard Check</span>
+        <h2>One more acknowledgement</h2>
+        <p className="confirm-sub">{String(answer.message)}</p>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy}
+          onClick={() => send("confirm high value")}
+        >
+          Acknowledge and confirm
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="assistant-bubble">
+      <h3>{status.replaceAll("_", " ")}</h3>
+      <p>{String(answer.message || "No action was completed.")}</p>
+    </section>
+  );
 }
 
-function ToolTimeline({ events, total }: { events: ToolEvent[]; total: number }) { return <details className="timeline" open={events.length > 0}><summary>Live MCP activity <b>{total} calls</b></summary>{events.length ? events.map((event, index) => <div className="tool" key={`${event.tool}-${index}`}><span className={event.ok ? "dot good" : "dot bad"} /><code>{event.tool}</code><small>{event.latency_ms} ms</small></div>) : <p className="muted">Tools appear here only when the server emits SSE events.</p>}</details>; }
+function Workspace({
+  token,
+  profile,
+  logout,
+}: {
+  token: string;
+  profile: Profile;
+  logout: () => void;
+}) {
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [conversation, setConversation] = useState<string | null>(null);
+  const [response, setResponse] = useState<AgentResponse | null>(null);
+  const [lastUserMessage, setLastUserMessage] = useState<string | null>(null);
+  const [events, setEvents] = useState<ToolEvent[]>([]);
+  const [composer, setComposer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [order, setOrder] = useState<Record<string, unknown> | null>(null);
 
-function Answer({ response, send, setComposer }: { response: AgentResponse | null; send: (message: string) => void; setComposer: (message: string) => void }) {
-  if (!response) return <div className="welcome"><p className="eyebrow">CONSTRAINT-AWARE DISCOVERY</p><h2>Tell Genie what sounds good.</h2><p>It checks your authenticated diet and allergens before showing actual catalogue choices.</p></div>;
-  const answer = response.answer; const status = String(answer.status || "response");
-  if (status === "exact") return <section><h2>Eligible restaurants</h2><p className="muted">These results satisfy your locked safety constraints.</p><div className="cards">{list(answer.restaurants).map(r => <article className="restaurant" key={String(r.id)}><div><p className="eyebrow">{String(r.cuisine || "Cuisine")}</p><h3>{String(r.name)}</h3><p>{rupees(r.minimum_price)} minimum · {String(r.minimum_eta_minutes)} min ETA</p></div><button onClick={() => send(`Show menu for restaurant ${r.id}`)}>View safe menu</button></article>)}</div><p className="disclaimer">{String(answer.allergen_notice || "Listed allergens do not establish the absence of kitchen cross-contact.")}</p></section>;
-  if (status === "menu") { const data = (answer.result as Record<string, unknown>)?.data as Record<string, unknown> || {}; return <section><h2>{String((data.restaurant as Record<string, unknown>)?.name || "Menu")}</h2><div className="cards dishes">{list(data.items).map(item => <article className="dish" key={String(item.id)}><p className="eyebrow">{String(item.veg_type)} · spice {String(item.spice_level)}</p><h3>{String(item.name)}</h3><p>{rupees(item.price)} · allergens: {list(item.allergens).join(", ") || "none listed"}</p><button onClick={() => send(`Add dish ${item.id} to my cart`)}>Add to cart</button></article>)}</div><p className="disclaimer">Listed allergens do not establish the absence of kitchen cross-contact.</p></section>; }
-  if (status === "alternatives") return <section><h2>Resolve a trade-off</h2><p className="muted">Safety constraints remain locked. Choose a preference change explicitly.</p><div className="cards">{list(answer.alternatives).map(option => { const dish = option.dish as Record<string, unknown>; const changes = option.relaxations as Record<string, unknown>; return <article className="dish" key={String(dish.id)}><h3>{String(dish.name)}</h3><p>{rupees(dish.price)} · {String(option.eta_minutes)} min</p><p className="trade">Trade-off: {Object.entries(changes || {}).filter(([, value]) => Number(value) > 0).map(([key, value]) => `${key} +${value}`).join(", ") || "none"}</p><button onClick={() => setComposer(`I want to review the trade-off for dish ${dish.id}`)}>Review trade-off</button></article>; })}</div></section>;
-  if (status === "awaiting_confirmation") { const preview = answer.preview as Record<string, unknown>; const snapshot = preview.snapshot as Record<string, unknown>; return <section className="confirmation"><p className="eyebrow">ORDER PREVIEW</p><h2>{rupees(snapshot?.total)} · ready for your decision</h2><p>This preview expires {String(preview.expires_at)}. Nothing is ordered yet.</p>{Boolean(preview.high_value_confirmation_required) && <p className="warning">This order exceeds Rs 2,000. Confirm with an explicit high-value acknowledgement.</p>}<button className="primary" onClick={() => send(Boolean(preview.high_value_confirmation_required) ? "confirm high value" : "confirm")}>Confirm this preview</button></section>; }
-  if (status === "ordered") { const order = ((answer.result as Record<string, unknown>)?.data || {}) as Record<string, unknown>; return <section className="confirmation success"><p className="eyebrow">ORDER CONFIRMED</p><h2>Order {String(order.id)}</h2><p>{rupees(order.total)} · {String(order.status)}</p></section>; }
-  if (status === "high_value_ack_required") return <section className="confirmation"><h2>One more acknowledgement</h2><p>{String(answer.message)}</p><button className="primary" onClick={() => send("confirm high value")}>Acknowledge and confirm</button></section>;
-  return <section className="message"><h2>{status.replaceAll("_", " ")}</h2><p>{String(answer.message || "No action was completed.")}</p></section>;
-}
-
-function Workspace({ token, profile, logout }: { token: string; profile: Profile; logout: () => void }) {
-  const [cart, setCart] = useState<Cart | null>(null); const [conversation, setConversation] = useState<string | null>(null); const [response, setResponse] = useState<AgentResponse | null>(null); const [events, setEvents] = useState<ToolEvent[]>([]); const [composer, setComposer] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [order, setOrder] = useState<Record<string, unknown> | null>(null);
   const refreshCart = () => api.cart(token).then(setCart).catch(() => undefined);
-  useEffect(() => { refreshCart(); }, []);
-  async function send(message = composer) { if (!message.trim() || busy) return; setBusy(true); setError(""); setEvents([]); try { const result = await streamChat(token, message, conversation, event => setEvents(previous => [...previous, event])); setConversation(result.conversation_id); setResponse(result); setEvents(result.events); if (["cart_updated", "ordered", "awaiting_confirmation", "cart"].includes(String(result.answer.status))) refreshCart(); if (result.answer.status === "ordered") setOrder(((result.answer.result as Record<string, unknown>)?.data || null) as Record<string, unknown> | null); setComposer(""); } catch (err) { if (err instanceof ApiError && err.status === 401) { logout(); return; } setError(err instanceof Error ? err.message : "Chat failed"); } finally { setBusy(false); } }
-  async function cancel() { if (!order?.id) return; try { setOrder(await api.cancel(token, String(order.id))); } catch (err) { setError(err instanceof Error ? err.message : "Cancellation failed"); } }
-  return <main className="shell"><aside className="left"><p className="brand">twiggy <i>genie</i></p><p className="tag">Your cravings. Your constraints. Resolved.</p><section className="panel"><p className="eyebrow">LOCKED SAFETY</p><b>{profile.diet}</b><p>{profile.allergens.length ? profile.allergens.join(", ") : "No declared allergens"}</p><p className="disclaimer">Catalogue allergen data cannot prove absence of kitchen cross-contact.</p></section><section className="panel"><p className="eyebrow">PREFERENCES</p><p>{profile.city} · budget {rupees(profile.budget)}</p></section><button className="quiet" onClick={() => { localStorage.removeItem("twiggy_token"); logout(); }}>Sign out</button></aside><section className="center"><header><div><p className="eyebrow">SIMULATED FOOD ORDERING</p><h1>What should we resolve today?</h1></div><span className={busy ? "status busy" : "status"}>{busy ? "Genie is checking" : "Ready"}</span></header><div className="starter-row">{starters.map(prompt => <button key={prompt} onClick={() => send(prompt)} disabled={busy}>{prompt}</button>)}</div>{error && <p className="error">{error}</p>}<div className="answer"><Answer response={response} send={send} setComposer={setComposer} /></div><ToolTimeline events={events} total={response?.instrumentation.tool_count || events.length} /><form className="composer" onSubmit={event => { event.preventDefault(); send(); }}><textarea value={composer} onChange={event => setComposer(event.target.value)} placeholder="Ask about food, menus, cart, or an order preview..." /><button className="primary" disabled={busy || !composer.trim()}>{busy ? "Working" : "Send"}</button></form></section><aside className="right"><section className="cart"><p className="eyebrow">LIVE CART</p><h2>{cart?.items.length ? `${cart.items.length} items` : "Your cart is empty"}</h2>{cart?.items.map((item: Dish) => <div className="cart-item" key={item.id}><span>{item.quantity}× {item.name}</span><b>{rupees(item.line_total)}</b></div>)}<div className="total"><span>Total</span><b>{rupees(cart?.total)}</b></div><p className="muted">{cart?.eta_minutes ? `${cart.eta_minutes} min simulated ETA` : "Add an eligible dish to begin."}</p><button className="primary" disabled={!cart?.items.length || busy} onClick={() => send("Create an order preview")}>Review order</button></section>{order && <section className="panel"><p className="eyebrow">ORDER TRACKING</p><h3>{String(order.status)}</h3><p>{rupees(order.total)}</p>{["PLACED", "ACCEPTED"].includes(String(order.status)) && <button onClick={cancel}>Cancel order</button>}</section>}</aside></main>;
+  useEffect(() => {
+    refreshCart();
+  }, []);
+
+  async function send(message = composer) {
+    if (!message.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    setEvents([]);
+    setLastUserMessage(message.trim());
+    try {
+      const result = await streamChat(token, message, conversation, (event) =>
+        setEvents((previous) => [...previous, event])
+      );
+      setConversation(result.conversation_id);
+      setResponse(result);
+      setEvents(result.events);
+      if (
+        ["cart_updated", "ordered", "awaiting_confirmation", "cart"].includes(
+          String(result.answer.status)
+        )
+      ) {
+        refreshCart();
+      }
+      if (result.answer.status === "ordered") {
+        setOrder(
+          ((result.answer.result as Record<string, unknown>)?.data ||
+            null) as Record<string, unknown> | null
+        );
+      }
+      setComposer("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        logout();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Chat failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelOrder() {
+    if (!order?.id) return;
+    try {
+      setOrder(await api.cancel(token, String(order.id)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancellation failed");
+    }
+  }
+
+  function handleComposerSubmit(event: FormEvent) {
+    event.preventDefault();
+    send();
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="top-nav">
+        <div className="nav-brand" onClick={() => setResponse(null)} role="button" tabIndex={0}>
+          <span className="brand-dot" />
+          <span className="brand-name">
+            twiggy <strong>genie</strong>
+          </span>
+          <span className="brand-tagline">Your cravings. Your constraints. Resolved.</span>
+        </div>
+
+        <div className="nav-right">
+          <div className="nav-profile-pill" title="Locked dietary & allergen profile">
+            <span className="pill-dot" />
+            <span>
+              {profile.diet} · {profile.city} · {rupees(profile.budget)}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              localStorage.removeItem("twiggy_token");
+              logout();
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace-grid">
+        <div className="main-column">
+          {!response && !busy ? (
+            <LandingHero
+              profile={profile}
+              composer={composer}
+              setComposer={setComposer}
+              onSearch={send}
+              busy={busy}
+            />
+          ) : (
+            <div className="conversation-area">
+              {lastUserMessage && (
+                <div className="user-bubble-row">
+                  <div className="user-bubble">{lastUserMessage}</div>
+                </div>
+              )}
+
+              {error && (
+                <div className="error-banner">
+                  <span>{error}</span>
+                  {lastUserMessage && (
+                    <button
+                      type="button"
+                      className="btn-retry"
+                      onClick={() => send(lastUserMessage)}
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {busy ? (
+                <LoadingSkeleton />
+              ) : (
+                response && (
+                  <AnswerView
+                    response={response}
+                    profile={profile}
+                    send={send}
+                    setComposer={setComposer}
+                    busy={busy}
+                  />
+                )
+              )}
+
+              <div className="quick-chips-row">
+                <button
+                  type="button"
+                  className="quick-chip"
+                  disabled={busy}
+                  onClick={() => setResponse(null)}
+                >
+                  ← Back to discovery
+                </button>
+                <button
+                  type="button"
+                  className="quick-chip"
+                  disabled={busy}
+                  onClick={() => send("What is in my cart?")}
+                >
+                  View cart
+                </button>
+                <button
+                  type="button"
+                  className="quick-chip"
+                  disabled={busy}
+                  onClick={() => send("Create an order preview")}
+                >
+                  Order preview
+                </button>
+              </div>
+            </div>
+          )}
+
+          <HowGenieWorksDrawer
+            events={events}
+            total={response?.instrumentation.tool_count || events.length}
+          />
+
+          <form className="persistent-composer" onSubmit={handleComposerSubmit}>
+            <input
+              type="text"
+              value={composer}
+              onChange={(e) => setComposer(e.target.value)}
+              placeholder="Ask Genie about food, menus, trade-offs, or your cart..."
+              disabled={busy}
+            />
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={busy || !composer.trim()}
+            >
+              {busy ? "Working..." : "Send"}
+            </button>
+          </form>
+        </div>
+
+        <CartSidebar
+          cart={cart}
+          order={order}
+          busy={busy}
+          onReviewOrder={() => send("Create an order preview")}
+          onCancelOrder={cancelOrder}
+        />
+      </main>
+    </div>
+  );
 }
 
-export default function App() { const [token, setToken] = useState(() => localStorage.getItem("twiggy_token")); const [profile, setProfile] = useState<Profile | null>(null); const logout = () => { localStorage.removeItem("twiggy_token"); setToken(null); setProfile(null); }; useEffect(() => { if (token) api.profile(token).then(setProfile).catch(logout); }, [token]); return !token || !profile ? <Auth onToken={setToken} /> : <Workspace token={token} profile={profile} logout={logout} />; }
+export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem("twiggy_token"));
+  const [profile, setProfile] = useState<Profile | null>(null);
+
+  const logout = () => {
+    localStorage.removeItem("twiggy_token");
+    setToken(null);
+    setProfile(null);
+  };
+
+  useEffect(() => {
+    if (token) api.profile(token).then(setProfile).catch(logout);
+  }, [token]);
+
+  return !token || !profile ? (
+    <AuthScreen onToken={setToken} />
+  ) : (
+    <Workspace token={token} profile={profile} logout={logout} />
+  );
+}
