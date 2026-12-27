@@ -17,7 +17,7 @@ python scripts/run_evals.py --api-url http://127.0.0.1:8000 --limit 40 --pace-se
 
 The runner is deliberately single-worker (bounded concurrency of one). It enforces at least one second between cases and retries `/api/eval/token` 429 responses up to three times using `Retry-After` when present. It does not print tokens, bearer sessions, confirmations, or credentials. `results.json` and `results.csv` contain only measured records. It validates returned IDs and dish safety against the supplied dataset archive, separately from HTTP/tool success.
 
-`results.json` currently contains one measured `BLOCKED` timeout. Blocked or error cases are never counted as successful.
+`results.json` and `results.csv` are the preserved 40-case production baseline. Do not overwrite them; blocked or error cases are never counted as successful.
 
 To preserve a production baseline while rerunning only failed official cases, write the rerun to a new directory:
 
