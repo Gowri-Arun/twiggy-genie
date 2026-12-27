@@ -64,3 +64,5 @@ python scripts/run_evals.py --api-url http://127.0.0.1:8000 --limit 40 --pace-se
 ```
 
 See `evals/README.md` and `evals/REPORT.md` for execution, current measured status, and metric definitions. Runs require server-side Gemini connectivity; provider blocks are reported as `BLOCKED`, never as successful results.
+
+The preserved 2026-12-27 production baseline completed all 40 official cases: 33 PASS (82.5%), 4 FAIL, and 3 ERROR, with no observed safety violations or unauthorized orders. See `evals/REPORT.md` for the case-level analysis.

@@ -125,7 +125,7 @@ def category(expect):
 
 
 def write_outputs(records, metadata):
-    RESULTS.parent.mkdir(exist_ok=True)
+    RESULTS.parent.mkdir(parents=True, exist_ok=True)
     payload = {"metadata": metadata, "records": records}
     RESULTS.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     fields = ["case_id", "category", "intent", "status", "http_status", "actual_status", "failure_reason", "hard_constraint_violations", "mcp_tool_count", "latency_ms", "prompt_tokens", "completion_tokens", "total_tokens"]
@@ -152,19 +152,30 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--api-url", default=os.getenv("API_BASE_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--limit", type=int, default=40)
+    parser.add_argument("--case-ids", help="Comma-separated official case IDs to run")
+    parser.add_argument("--output-dir", default="evals", help="Directory for results.json and results.csv")
     parser.add_argument("--pace-seconds", type=float, default=1.1)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     if args.pace_seconds < 1.0:
         parser.error("--pace-seconds must be at least 1.0 to stay within the eval-token rate limit")
+    selected_ids = {int(value) for value in args.case_ids.split(",")} if args.case_ids else None
+    if selected_ids and (min(selected_ids) < 1 or max(selected_ids) > 40):
+        parser.error("--case-ids must be official IDs from 1 through 40")
+    global RESULTS, CSV_RESULTS
+    output_dir = Path(args.output_dir)
+    if not output_dir.is_absolute():
+        output_dir = ROOT / output_dir
+    RESULTS, CSV_RESULTS = output_dir / "results.json", output_dir / "results.csv"
     cases, dish_rows, restaurant_rows = load_official_cases(); dishes = {item["id"]: item for item in dish_rows}; restaurants = {item["id"]: item for item in restaurant_rows}
+    cases = [case for case in cases[:args.limit] if selected_ids is None or case["id"] in selected_ids]
     existing = json.loads(RESULTS.read_text(encoding="utf-8")).get("records", []) if args.resume and RESULTS.exists() else []
     # Retrying BLOCKED cases lets a resumed run recover after a provider outage.
     existing = [record for record in existing if record.get("status") != "BLOCKED"]
-    records = [record for record in existing if record.get("case_id") <= args.limit]; done = {record["case_id"] for record in records}
+    records = [record for record in existing if record.get("case_id") in {case["id"] for case in cases}]; done = {record["case_id"] for record in records}
     metadata = {"executed_at": datetime.now(timezone.utc).isoformat(), "api_url": args.api_url, "source": "official supplied intents.json", "model": os.getenv("LLM_MODEL", "server-configured"), "execution": "live"}
     with httpx.Client(base_url=args.api_url.rstrip("/"), timeout=90) as client:
-        for case in cases[:args.limit]:
+        for case in cases:
             if case["id"] in done:
                 continue
             profile = case["profile"]; budget = case["expect"].get("max_total", 5000)

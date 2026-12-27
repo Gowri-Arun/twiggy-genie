@@ -223,6 +223,8 @@ class Genie:
 
     async def chat(self, user_id: int, profile, bearer_token: str, message: str, conversation_id: str | None = None) -> dict[str, Any]:
         started = time.perf_counter(); conversation_id, state = self.conversation(user_id, conversation_id, profile)
+        if self._needs_item_clarification(state, message):
+            return {"conversation_id": conversation_id, "answer": {"status": "clarify", "message": "What dish or restaurant should I make that quantity for?"}, "events": [], "instrumentation": {"model": "deterministic-context-check", "latency_ms": round((time.perf_counter()-started)*1000), "tool_count": 0}}
         intent, usage = await self.provider.extract(message)
         # Approval is a deterministic user-message decision, never a model field.
         # Approval must be the user's whole affirmative reply. A substring match would
@@ -270,3 +272,9 @@ class Genie:
         if intent.budget is not None and intent.budget <= ledger.value("budget", intent.budget): ledger.update("budget", intent.budget, "user", "preference")
         if intent.diet is not None: ledger.update("diet", intent.diet, "user", "hard")
         if intent.allergens: ledger.update("allergens", sorted(set(ledger.value("allergens", []) + intent.allergens)), "user", "hard")
+
+    @staticmethod
+    def _needs_item_clarification(state: Conversation, message: str) -> bool:
+        has_user_context = any(entry["source"] == "user" for entry in state.ledger.history)
+        anaphoric_quantity = r"\s*(?:make|change|set)\s+(?:it|this|that)\s+(?:to\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[.!?]*\s*"
+        return not has_user_context and bool(re.fullmatch(anaphoric_quantity, message, re.I))

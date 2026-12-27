@@ -18,3 +18,15 @@ python scripts/run_evals.py --api-url http://127.0.0.1:8000 --limit 40 --pace-se
 The runner is deliberately single-worker (bounded concurrency of one). It enforces at least one second between cases and retries `/api/eval/token` 429 responses up to three times using `Retry-After` when present. It does not print tokens, bearer sessions, confirmations, or credentials. `results.json` and `results.csv` contain only measured records. It validates returned IDs and dish safety against the supplied dataset archive, separately from HTTP/tool success.
 
 `results.json` currently contains one measured `BLOCKED` timeout. Blocked or error cases are never counted as successful.
+
+To preserve a production baseline while rerunning only failed official cases, write the rerun to a new directory:
+
+```powershell
+python scripts/run_evals.py --api-url https://twiggy-genie-api-g8zh.onrender.com --case-ids 7,8,11,18,25,32,39 --pace-seconds 1.1 --output-dir evals/reruns/failed-after-fix
+```
+
+For a complete post-deployment comparison run:
+
+```powershell
+python scripts/run_evals.py --api-url https://twiggy-genie-api-g8zh.onrender.com --limit 40 --pace-seconds 1.1 --output-dir evals/reruns/full-after-fix
+```

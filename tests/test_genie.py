@@ -195,3 +195,16 @@ def test_mcp_transport_failure_is_a_structured_agent_error(monkeypatch):
             await MCPClient("token", "https://example.test/mcp").call("view_cart")
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("message", ["make it two", "set this to 3"])
+def test_first_turn_anaphoric_quantity_requests_clarification_without_mcp(message):
+    async def scenario():
+        created = []
+        genie = Genie(Provider([Intent(action="recommend")]), client_factory({}, created))
+        result = await genie.chat(1, Profile(), "token", message)
+        assert result["answer"]["status"] == "clarify"
+        assert result["events"] == []
+        assert created == []
+
+    asyncio.run(scenario())
