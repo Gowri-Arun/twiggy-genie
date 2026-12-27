@@ -9,3 +9,5 @@ venv/
 1797832421911-twiggy_genie_v1.zip
 # Local tool runtime artifacts.
 .github/modernize/
+frontend/node_modules/
+frontend/dist/
