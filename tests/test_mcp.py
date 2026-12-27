@@ -10,7 +10,7 @@ from mcp.client.streamable_http import streamablehttp_client
 
 from app.database import Base, engine
 from app.main import app
-from app.mcp_server import mcp
+from app.mcp_server import mcp, mcp_allowed_hosts
 from app.genie import MCPClient
 from app.seed import seed_catalogue
 
@@ -108,3 +108,8 @@ def test_mcp_discovery_auth_and_safe_catalogue_access():
     assert response.status_code == 401
     response = client.post("/mcp", headers={"Authorization": "Bearer invalid"}, json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}})
     assert response.status_code == 401
+
+
+def test_mcp_public_host_allowlist_preserves_local_hosts(monkeypatch):
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "twiggy-genie-api-g8zh.onrender.com")
+    assert mcp_allowed_hosts() == ["127.0.0.1:*", "localhost:*", "[::1]:*", "twiggy-genie-api-g8zh.onrender.com"]

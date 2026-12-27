@@ -106,7 +106,12 @@ class MCPClient:
                     if result.isError or not result.structuredContent:
                         raise RuntimeError("MCP_TOOL_FAILURE: tool returned an unstructured error")
                     return result.structuredContent
-        return await asyncio.wait_for(request(), timeout=self.timeout + 1)
+        try:
+            return await asyncio.wait_for(request(), timeout=self.timeout + 1)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError("MCP_UNAVAILABLE: authenticated MCP transport failed") from exc
 
 
 @dataclass

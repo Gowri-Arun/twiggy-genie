@@ -134,6 +134,7 @@ def test_search_supports_zero_spice_and_malformed_bearers_are_rejected():
     assert results.status_code == 200 and any("D0013" in r["candidate_dish_ids"] for r in results.json()["restaurants"])
     assert client.get("/api/cart", headers={"Authorization": "Basic abc"}).status_code == 401
     assert client.get("/api/cart", headers={"Authorization": "Bearer"}).status_code == 401
+    assert client.post("/api/genie/chat/stream", json={"message": "show food"}).status_code == 401
 
 def test_redemption_replay_creates_exactly_one_order_and_hides_injection_text():
     client = fresh_client(); headers = signup(client, "a@example.com")

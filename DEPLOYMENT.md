@@ -26,11 +26,12 @@ Set these backend environment variables in Render:
 | `LLM_BASE_URL` | Gemini OpenAI-compatible API base URL, without a trailing slash |
 | `LLM_MODEL` | Working Gemini model name |
 | `MCP_URL` | `https://YOUR-RENDER-SERVICE.onrender.com/mcp` |
+| `MCP_ALLOWED_HOSTS` | Exact Render host only, e.g. `twiggy-genie-api-g8zh.onrender.com` |
 | `FRONTEND_ORIGINS` | Exact Vercel production origin, e.g. `https://twiggy-genie.vercel.app` |
 | `LLM_TIMEOUT_SECONDS` | `45` |
 | `DATASET_ARCHIVE` | Leave unset to use the tracked root archive; optional absolute path to an equivalent mounted archive |
 
-Do not configure `DATASET_ARCHIVE`, `LLM_API_KEY`, or database credentials in the repository. Use the Render secret environment-variable UI. `MCP_URL` must use the public Render HTTPS origin because the agent uses the MCP Streamable HTTP endpoint as a real client.
+Do not configure `DATASET_ARCHIVE`, `LLM_API_KEY`, or database credentials in the repository. Use the Render secret environment-variable UI. `MCP_URL` must use the public Render HTTPS origin because the agent uses the MCP Streamable HTTP endpoint as a real client. `MCP_ALLOWED_HOSTS` preserves MCP DNS-rebinding protection while allowing that public Render Host header.
 
 The start command applies Alembic migrations before the FastAPI lifespan runs. Startup then validates and idempotently seeds the official catalogue before the service becomes healthy. `/api/eval/token` is intentionally public and rate-limited; `/mcp` requires `Authorization: Bearer <token>`.
 
