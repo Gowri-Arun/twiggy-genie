@@ -162,7 +162,8 @@ def pareto(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class Resolver:
     async def recommend(self, client: MCPClient, ledger: Ledger, call=None) -> dict[str, Any]:
         invoke = call or client.call
-        filters = {"query": ledger.value("query"), "cuisine": ledger.value("cuisine"), "max_price": ledger.value("budget"), "max_eta": ledger.value("max_eta"), "min_spice": ledger.value("min_spice"), "max_spice": ledger.value("max_spice")}
+        query = self._catalogue_query(ledger.value("query"), ledger.value("city"))
+        filters = {"query": query, "cuisine": ledger.value("cuisine"), "max_price": ledger.value("budget"), "max_eta": ledger.value("max_eta"), "min_spice": ledger.value("min_spice"), "max_spice": ledger.value("max_spice")}
         search = await invoke("search_restaurants", {key: value for key, value in filters.items() if value is not None})
         if not search.get("ok"):
             return {"status": "error", "error": search["error"]}
@@ -188,6 +189,15 @@ class Resolver:
 
     def _hard(self, ledger): return {key: item.value for key, item in ledger.constraints.items() if item.priority == "hard"}
     def _preferences(self, ledger): return {key: item.value for key, item in ledger.constraints.items() if item.priority == "preference"}
+
+    def _catalogue_query(self, query, city):
+        """Do not send generic profile/location phrasing to a literal catalogue-name filter."""
+        if not query:
+            return None
+        generic = {"vegetarian", "veg", "jain", "eggetarian", "nonveg", "restaurant", "restaurants", "food", "foods", "recommend", "recommended", "find", "show", "in", "near", "me"}
+        generic.update(re.findall(r"[a-z0-9]+", (city or "").lower()))
+        words = re.findall(r"[a-z0-9]+", query.lower())
+        return query if any(word not in generic for word in words) else None
 
 
 class Genie:

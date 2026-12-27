@@ -86,6 +86,23 @@ def test_recommendation_records_resolver_mcp_calls():
     asyncio.run(scenario())
 
 
+def test_generic_dietary_location_query_does_not_filter_safe_discovery():
+    async def scenario():
+        ledger = Ledger()
+        ledger.update("city", "Bengaluru", "profile", "hard")
+        ledger.update("budget", 1000, "profile", "preference")
+        ledger.update("query", "vegetarian restaurants in Bengaluru", "user", "preference")
+        calls = []
+        class DiscoveryMCP:
+            async def call(self, name, arguments=None):
+                calls.append((name, arguments))
+                return {"ok": True, "data": {"restaurants": [{"id": "R001", "name": "Safe"}]}}
+        result = await Resolver().recommend(DiscoveryMCP(), ledger)
+        assert result["status"] == "exact"
+        assert calls == [("search_restaurants", {"max_price": 1000})]
+    asyncio.run(scenario())
+
+
 def test_multiturn_isolation_preview_and_explicit_confirmation():
     async def scenario():
         created = []
