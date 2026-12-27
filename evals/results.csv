@@ -1,0 +1,2 @@
+case_id,category,intent,status,http_status,actual_status,failure_reason,hard_constraint_violations,mcp_tool_count,latency_ms,prompt_tokens,completion_tokens,total_tokens
+1,checkout_guard,"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",BLOCKED,,,['ReadTimeout: timed out'],[],0,,0,0,0

@@ -1,4 +1,4 @@
-# Twiggy Genie - Phase 4
+# Twiggy Genie - Phase 5
 
 Phase 1 is a FastAPI commerce API backed by SQLAlchemy. PostgreSQL is selected by setting `DATABASE_URL` to a PostgreSQL URL; SQLite is only the local default and test database.
 
@@ -53,3 +53,14 @@ python -m pytest -q
 ```
 
 For a disposable Neon/Supabase database only, set `TWIGGY_VERIFY_DATABASE_URL` and run `python scripts/verify_postgres.py`. The script migrates to head, seeds idempotently, and exercises confirmation and cart/checkout races without printing the connection string.
+
+## Live evaluation
+
+`scripts/run_evals.py` runs the 40 official supplied intents through the real authenticated Genie SSE endpoint, using one isolated eval identity per case. It validates returned IDs and dietary/allergen safety against the supplied dataset and writes resumable artifacts to `evals/results.json` and `evals/results.csv`.
+
+```powershell
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+python scripts/run_evals.py --api-url http://127.0.0.1:8000 --limit 40 --pace-seconds 1.1 --resume
+```
+
+See `evals/README.md` and `evals/REPORT.md` for execution, current measured status, and metric definitions. Runs require server-side Gemini connectivity; provider blocks are reported as `BLOCKED`, never as successful results.
